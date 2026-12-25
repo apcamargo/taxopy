@@ -23,7 +23,6 @@ import types
 import warnings
 from collections import Counter, defaultdict
 from itertools import zip_longest
-from typing import List, Optional, Union
 
 from taxopy.core import TaxDb, Taxon, _AggregatedTaxon
 from taxopy.exceptions import LCAError, MajorityVoteError
@@ -108,11 +107,11 @@ def _get_taxid_from_single_name(name, taxdb, fuzzy, score_cutoff):
 
 
 def taxid_from_name(
-    names: Union[str, List[str]],
+    names: str | list[str],
     taxdb: TaxDb,
     fuzzy: bool = False,
     score_cutoff: float = 0.9,
-) -> Union[List[int], List[List[int]]]:
+) -> list[int] | list[list[int]]:
     """
     Takes one (or more) taxon name and returns a list (or list of lists)
     containing the taxonomic identifiers associated with it (or them).
@@ -154,7 +153,7 @@ def taxid_from_name(
     return taxid_list
 
 
-def find_lca(taxon_list: List[Taxon], taxdb: TaxDb) -> Taxon:
+def find_lca(taxon_list: list[Taxon], taxdb: TaxDb) -> Taxon:
     """
     Takes a list of multiple Taxon objects and returns their lowest common
     ancestor (LCA).
@@ -190,10 +189,10 @@ def find_lca(taxon_list: List[Taxon], taxdb: TaxDb) -> Taxon:
 
 
 def find_majority_vote(
-    taxon_list: List[Taxon],
+    taxon_list: list[Taxon],
     taxdb: TaxDb,
     fraction: float = 0.5,
-    weights: Optional[List[float]] = None,
+    weights: list[float] | None = None,
 ) -> Taxon:
     """
     Takes a list of multiple Taxon objects and returns the most specific taxon
@@ -249,11 +248,11 @@ def find_majority_vote(
 
 
 def _weighted_majority_vote(
-    taxon_list: List[Taxon],
+    taxon_list: list[Taxon],
     taxdb: TaxDb,
     fraction: float,
-    weights: List[float],
-) -> Optional[Taxon]:
+    weights: list[float],
+) -> Taxon | None:
     """
     Takes a list of multiple Taxon objects and returns the most specific taxon
     that is shared by more than the chosen fraction of the input lineages.
@@ -304,8 +303,8 @@ def _weighted_majority_vote(
 
 
 def _unweighted_majority_vote(
-    taxon_list: List[Taxon], taxdb: TaxDb, fraction: float
-) -> Optional[Taxon]:
+    taxon_list: list[Taxon], taxdb: TaxDb, fraction: float
+) -> Taxon | None:
     """
     Takes a list of multiple Taxon objects and returns the most specific taxon
     that is shared by more than the chosen fraction of the input lineages.

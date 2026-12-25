@@ -18,8 +18,6 @@
 #
 #   Contact: antoniop.camargo@gmail.com
 
-from __future__ import annotations
-
 import http.client
 import os
 import shutil
@@ -29,7 +27,6 @@ import urllib.error
 import urllib.request
 import zlib
 from collections import OrderedDict
-from typing import Dict, List, Optional, Tuple, Union
 
 from taxopy.exceptions import DownloadError, ExtractionError, TaxidError
 
@@ -99,11 +96,11 @@ class TaxDb:
     def __init__(
         self,
         *,
-        taxdb_dir: Optional[Union[str, os.PathLike]] = None,
-        taxdump_url: Optional[str] = None,
-        nodes_dmp: Optional[Union[str, os.PathLike]] = None,
-        names_dmp: Optional[Union[str, os.PathLike]] = None,
-        merged_dmp: Optional[Union[str, os.PathLike]] = None,
+        taxdb_dir: str | os.PathLike[str] | None = None,
+        taxdump_url: str | None = None,
+        nodes_dmp: str | os.PathLike[str] | None = None,
+        names_dmp: str | os.PathLike[str] | None = None,
+        merged_dmp: str | os.PathLike[str] | None = None,
         keep_files: bool = False,
     ):
         if bool(nodes_dmp) != bool(names_dmp):
@@ -153,33 +150,35 @@ class TaxDb:
                 self._load_taxdb()
 
     def _load_taxdb(self):
-        self._oldtaxid2newtaxid = self._import_merged() if self._merged_dmp else None
+        self._oldtaxid2newtaxid = (
+            self._import_merged(self._merged_dmp) if self._merged_dmp else None
+        )
         self._taxid2parent, self._taxid2rank = self._import_nodes()
         self._taxid2name, self._taxid2all_names = self._import_names()
 
     @property
-    def taxid2name(self) -> Dict[int, str]:
+    def taxid2name(self) -> dict[int, str]:
         return self._taxid2name
 
     @property
-    def taxid2all_names(self) -> Dict[int, dict[str, List[str]]]:
+    def taxid2all_names(self) -> dict[int, dict[str, list[str]]]:
         return self._taxid2all_names
 
     @property
-    def taxid2parent(self) -> Dict[int, int]:
+    def taxid2parent(self) -> dict[int, int]:
         return self._taxid2parent
 
     @property
-    def taxid2rank(self) -> Dict[int, str]:
+    def taxid2rank(self) -> dict[int, str]:
         return self._taxid2rank
 
     @property
-    def oldtaxid2newtaxid(self) -> Optional[Dict[int, int]]:
+    def oldtaxid2newtaxid(self) -> dict[int, int] | None:
         return self._oldtaxid2newtaxid
 
     def _download_taxonomy(
-        self, target_dir: str, url: Optional[str] = None
-    ) -> Tuple[str, str, Optional[str]]:
+        self, target_dir: str, url: str | None = None
+    ) -> tuple[str, str, str | None]:
         download_url = url or _DEFAULT_TAXDUMP_URL
         os.makedirs(target_dir, exist_ok=True)
         # Stage inside target_dir so os.replace stays on the same filesystem
@@ -204,7 +203,7 @@ class TaxDb:
                     f"Download of taxonomy files from {download_url} failed: {err}"
                 ) from err
 
-            extracted: Dict[str, str] = {}
+            extracted: dict[str, str] = {}
             try:
                 with tarfile.open(archive_path, mode="r:*") as tf:
                     for member in tf.getmembers():
@@ -241,7 +240,7 @@ class TaxDb:
                     f"Archive is missing required files: {', '.join(missing)}."
                 )
 
-            final_paths: Dict[str, str] = {}
+            final_paths: dict[str, str] = {}
             for filename, staged_path in extracted.items():
                 final_path = os.path.join(target_dir, filename)
                 os.replace(staged_path, final_path)
@@ -255,9 +254,9 @@ class TaxDb:
             final_paths.get("merged.dmp"),
         )
 
-    def _import_merged(self):
-        oldtaxid2newtaxid = {}
-        with open(self._merged_dmp, "r", encoding="utf-8") as f:
+    def _import_merged(self, merged_dmp: str) -> dict[int, int]:
+        oldtaxid2newtaxid: dict[int, int] = {}
+        with open(merged_dmp, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.split("\t")
                 taxid = int(line[0])
@@ -265,9 +264,9 @@ class TaxDb:
                 oldtaxid2newtaxid[taxid] = merged
         return oldtaxid2newtaxid
 
-    def _import_nodes(self):
-        taxid2parent = {}
-        taxid2rank = {}
+    def _import_nodes(self) -> tuple[dict[int, int], dict[int, str]]:
+        taxid2parent: dict[int, int] = {}
+        taxid2rank: dict[int, str] = {}
         with open(self._nodes_dmp, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.split("\t")
@@ -276,15 +275,15 @@ class TaxDb:
                 rank = line[4].strip()
                 taxid2parent[taxid] = parent
                 taxid2rank[taxid] = rank
-        if self._merged_dmp:
+        if self._oldtaxid2newtaxid:
             for oldtaxid, newtaxid in self._oldtaxid2newtaxid.items():
                 taxid2rank[oldtaxid] = taxid2rank[newtaxid]
                 taxid2parent[oldtaxid] = taxid2parent[newtaxid]
         return taxid2parent, taxid2rank
 
-    def _import_names(self) -> Tuple[Dict[int, str], Dict[int, dict[str, List[str]]]]:
-        taxid2name: Dict[int, str] = {}
-        taxid2all_names: Dict[int, dict[str, List[str]]] = {}
+    def _import_names(self) -> tuple[dict[int, str], dict[int, dict[str, list[str]]]]:
+        taxid2name: dict[int, str] = {}
+        taxid2all_names: dict[int, dict[str, list[str]]] = {}
 
         with open(self._names_dmp, "r", encoding="utf-8") as f:
             for line in f:
@@ -304,7 +303,7 @@ class TaxDb:
 
                 taxid2all_names[taxid][kind].append(name)
 
-        if self._merged_dmp:
+        if self._oldtaxid2newtaxid:
             for oldtaxid, newtaxid in self._oldtaxid2newtaxid.items():
                 taxid2name[oldtaxid] = taxid2name[newtaxid]
                 taxid2all_names[oldtaxid] = taxid2all_names[newtaxid]
@@ -376,7 +375,7 @@ class Taxon:
         If the input integer is not a valid NCBI taxonomic identifier.
     """
 
-    _legacy_taxid: Optional[bool]
+    _legacy_taxid: bool | None
 
     def __init__(self, taxid: int, taxdb: TaxDb):
         self._taxid = taxid
@@ -408,7 +407,7 @@ class Taxon:
         return self._name
 
     @property
-    def all_names(self) -> Dict[str, List[str]]:
+    def all_names(self) -> dict[str, list[str]]:
         return self._all_names
 
     @property
@@ -416,38 +415,38 @@ class Taxon:
         return self._rank
 
     @property
-    def legacy_taxid(self) -> Optional[bool]:
+    def legacy_taxid(self) -> bool | None:
         return self._legacy_taxid
 
     @property
-    def taxid_lineage(self) -> List[int]:
+    def taxid_lineage(self) -> list[int]:
         return self._taxid_lineage
 
     @property
-    def name_lineage(self) -> List[str]:
+    def name_lineage(self) -> list[str]:
         return self._name_lineage
 
     @property
-    def rank_lineage(self) -> List[str]:
+    def rank_lineage(self) -> list[str]:
         return self._rank_lineage
 
     @property
-    def ranked_taxid_lineage(self) -> List[Tuple[str, int]]:
+    def ranked_taxid_lineage(self) -> list[tuple[str, int]]:
         return list(zip(self.rank_lineage, self.taxid_lineage))
 
     @property
-    def ranked_name_lineage(self) -> List[Tuple[str, str]]:
+    def ranked_name_lineage(self) -> list[tuple[str, str]]:
         return list(zip(self.rank_lineage, self.name_lineage))
 
     @property
-    def rank_taxid_dictionary(self) -> Dict[str, int]:
+    def rank_taxid_dictionary(self) -> dict[str, int]:
         return self._rank_taxid_dictionary
 
     @property
-    def rank_name_dictionary(self) -> Dict[str, str]:
+    def rank_name_dictionary(self) -> dict[str, str]:
         return self._rank_name_dictionary
 
-    def parent(self, taxdb) -> Taxon:
+    def parent(self, taxdb) -> "Taxon":
         """
         Returns the parent node of the taxon.
 
@@ -559,7 +558,7 @@ class _AggregatedTaxon(Taxon):
     """
 
     def __init__(
-        self, taxid: int, taxdb: TaxDb, agreement: float, aggregated_taxa: List[int]
+        self, taxid: int, taxdb: TaxDb, agreement: float, aggregated_taxa: list[int]
     ):
         super().__init__(taxid, taxdb)
         self._agreement = agreement
@@ -570,5 +569,5 @@ class _AggregatedTaxon(Taxon):
         return self._agreement
 
     @property
-    def aggregated_taxa(self) -> List[int]:
+    def aggregated_taxa(self) -> list[int]:
         return self._aggregated_taxa
