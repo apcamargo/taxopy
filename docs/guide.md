@@ -104,7 +104,7 @@ A taxon's scientific name is stored in the `name` field, while `all_names` is a 
 'Sus scrofa'
 >>> print(sus.all_names)
 {'genbank common name': ['pig'], 'common name': ['pigs', 'swine', 'wild boar'], 'authority': ['Sus scrofa Linnaeus, 1758'], 'includes': ['Sus scrofa LW', 'Sus scrofa Pietrain'], 'scientific name': ['Sus scrofa']}
->>> print(sus.all_names['common name'])
+>>> print(sus.all_names["common name"])
 ['pigs', 'swine', 'wild boar']
 ```
 
@@ -183,11 +183,7 @@ Opisthokonta
 If you want to find a taxon that represents most of the lineages in a set, the LCA might be too broad if a single distantly related organism is included, which is especially common when working with a large set of lineages. Instead, you can use the [`find_majority_vote`][taxopy.find_majority_vote] function to determine the taxon shared by *most* of the lineages, but not necessarily *all* of them. This approach generally yields a more specific taxon than the LCA. In the example above, *Euarchontoglires* is the most specific taxon shared by more than half of the three lineages.
 
 ```pycon
->>> print(
-...     taxopy.find_majority_vote(
-...         [saccharomyces, lagomorpha, human], taxdb
-...     ).name
-... )
+>>> print(taxopy.find_majority_vote([saccharomyces, lagomorpha, human], taxdb).name)
 Euarchontoglires
 ```
 
@@ -226,9 +222,7 @@ If we consider *Lagomorpha*, *Homo sapiens*, and *Gorilla gorilla* (ignoring *Sa
 >>> print(taxopy.find_majority_vote([lagomorpha, human, gorilla], taxdb).name)
 Homininae
 >>> print(
-...     taxopy.find_majority_vote(
-...         [lagomorpha, human, gorilla], taxdb, fraction=0.67
-...     ).name
+...     taxopy.find_majority_vote([lagomorpha, human, gorilla], taxdb, fraction=0.67).name
 ... )
 Euarchontoglires
 ```
@@ -236,11 +230,7 @@ Euarchontoglires
 The level of agreement among the lineages used to find the common taxon is stored in the `agreement` attribute. This is computed as the ratio of the number of lineages in which the shared taxon is present to the total number of lineages used.
 
 ```pycon
->>> print(
-...     taxopy.find_majority_vote(
-...         [lagomorpha, human, gorilla], taxdb
-...     ).agreement
-... )
+>>> print(taxopy.find_majority_vote([lagomorpha, human, gorilla], taxdb).agreement)
 0.6666666666666666
 >>> print(
 ...     taxopy.find_majority_vote(
@@ -256,9 +246,7 @@ The level of agreement among the lineages used to find the common taxon is store
 
 ```pycon
 >>> print(
-...     taxopy.find_majority_vote(
-...         [saccharomyces, human, gorilla, lagomorpha], taxdb
-...     ).name
+...     taxopy.find_majority_vote([saccharomyces, human, gorilla, lagomorpha], taxdb).name
 ... )
 Euarchontoglires
 >>> print(
@@ -289,9 +277,7 @@ Some taxa may share the same name, which are known as homonyms. In such cases, t
 ```pycon
 >>> print(taxopy.taxid_from_name("Aotus", taxdb))
 [9504, 114498]
->>> for ti in taxopy.taxid_from_name(
-...     ["Homininae", "Homo sapiens", "Aotus"], taxdb
-... ):
+>>> for ti in taxopy.taxid_from_name(["Homininae", "Homo sapiens", "Aotus"], taxdb):
 ...     print(f"{ti}:")
 ...     for t in ti:
 ...         taxon = taxopy.Taxon(t, taxdb)

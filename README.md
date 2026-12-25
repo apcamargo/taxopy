@@ -50,7 +50,11 @@ taxdb = taxopy.TaxDb()
 # You can also use your own set of taxonomy files:
 taxdb = taxopy.TaxDb(nodes_dmp="taxdb/nodes.dmp", names_dmp="taxdb/names.dmp")
 # If you want to support legacy taxonomic identifiers (that were merged to other identifier), you also need to provide a `merged.dmp` file. This is not necessary if the data is being downloaded from NCBI.
-taxdb = taxopy.TaxDb(nodes_dmp="taxdb/nodes.dmp", names_dmp="taxdb/names.dmp", merged_dmp="taxdb/merged.dmp")
+taxdb = taxopy.TaxDb(
+    nodes_dmp="taxdb/nodes.dmp",
+    names_dmp="taxdb/names.dmp",
+    merged_dmp="taxdb/merged.dmp",
+)
 ```
 
 The `TaxDb` object stores the name, rank and parent-child relationships of each taxonomic identifier:
@@ -132,7 +136,9 @@ print(majority_vote.name)
 The `find_majority_vote` function allows you to control its stringency via the `fraction` parameter. For instance, if you would set `fraction` to 0.75 the resulting taxon would be shared by more than 75% of the input lineages. By default, `fraction` is 0.5.
 
 ```python
-majority_vote = taxopy.find_majority_vote([human, gorilla, lagomorpha], taxdb, fraction=0.75)
+majority_vote = taxopy.find_majority_vote(
+    [human, gorilla, lagomorpha], taxdb, fraction=0.75
+)
 print(majority_vote.name)
 ```
 
@@ -141,8 +147,12 @@ print(majority_vote.name)
 You can also assign weights to each input lineage:
 
 ```python
-majority_vote = taxopy.find_majority_vote([saccharomyces, human, gorilla, lagomorpha], taxdb)
-weighted_majority_vote = taxopy.find_majority_vote([saccharomyces, human, gorilla, lagomorpha], taxdb, weights=[3, 1, 1, 1])
+majority_vote = taxopy.find_majority_vote(
+    [saccharomyces, human, gorilla, lagomorpha], taxdb
+)
+weighted_majority_vote = taxopy.find_majority_vote(
+    [saccharomyces, human, gorilla, lagomorpha], taxdb, weights=[3, 1, 1, 1]
+)
 print(majority_vote.name)
 print(weighted_majority_vote.name)
 ```
@@ -165,7 +175,7 @@ print(weighted_majority_vote.agreement)
 If you only have the name of a taxon, you can get its corresponding taxid using the `taxid_from_name` function:
 
 ```python
-taxid = taxopy.taxid_from_name('Homininae', taxdb)
+taxid = taxopy.taxid_from_name("Homininae", taxdb)
 print(taxid)
 ```
 
@@ -174,7 +184,7 @@ print(taxid)
 This function returns a list of all taxonomic identifiers associated with the input name. In the case of homonyms, the list will contain multiple taxonomic identifiers:
 
 ```python
-taxid = taxopy.taxid_from_name('Aotus', taxdb)
+taxid = taxopy.taxid_from_name("Aotus", taxdb)
 print(taxid)
 ```
 
@@ -183,7 +193,7 @@ print(taxid)
 In case a list of names is provided as input, the function will return a list of lists.
 
 ```python
-taxid = taxopy.taxid_from_name(['Homininae', 'Aotus'], taxdb)
+taxid = taxopy.taxid_from_name(["Homininae", "Aotus"], taxdb)
 print(taxid)
 ```
 
@@ -195,7 +205,9 @@ For a practical use case of this feature, consider the [GTDB](https://gtdb.ecoge
 
 ```python
 # The `taxdump_url` parameter of the `TaxDb` class can be used retrieve a custom taxdump from a URL. In this case, we will use a GTDB taxdump provided by Wei Shen (https://github.com/shenwei356/gtdb-taxdump)
-gtdb_taxdb = taxopy.TaxDb(taxdump_url="https://github.com/shenwei356/gtdb-taxdump/releases/download/v0.5.0/gtdb-taxdump-R220.tar.gz")
+gtdb_taxdb = taxopy.TaxDb(
+    taxdump_url="https://github.com/shenwei356/gtdb-taxdump/releases/download/v0.5.0/gtdb-taxdump-R220.tar.gz"
+)
 for t in taxopy.taxid_from_name("Myxococcota", gtdb_taxdb, fuzzy=True):
     print(taxopy.Taxon(t, gtdb_taxdb).name)
 ```

@@ -20,13 +20,25 @@
 
 from __future__ import annotations
 
+import http.client
 import os
+import shutil
 import tarfile
+import tempfile
+import urllib.error
 import urllib.request
+import zlib
 from collections import OrderedDict
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 
 from taxopy.exceptions import DownloadError, ExtractionError, TaxidError
+
+_DEFAULT_TAXDUMP_URL = "https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz"
+_DOWNLOAD_TIMEOUT = 60
+_REQUIRED_TAXDB_FILES = ("nodes.dmp", "names.dmp")
+_OPTIONAL_TAXDB_FILES = ("merged.dmp",)
+_TAXDB_FILES = _REQUIRED_TAXDB_FILES + _OPTIONAL_TAXDB_FILES
+_COPY_BUFFER_SIZE = 1024 * 1024
 
 
 class TaxDb:
@@ -50,10 +62,9 @@ class TaxDb:
         The URL of the taxdump file (in .tar.gz) to be downloaded. By default,
         the latest version of NCBI's taxdump will be fetched.
     keep_files : bool, default False
-        Keep the `nodes.dmp` and `names.dmp` files after the TaxDb object is
-        created. If `taxdb_dir` was supplied the whole directory will be deleted.
-        By default the files are deleted, unless `nodes_dmp`, `names_dmp`, or
-        `taxdb_dir` were manually supplied.
+        Keep downloaded `nodes.dmp`, `names.dmp`, and `merged.dmp` files after
+        the TaxDb object is created. Ignored when `nodes_dmp` and `names_dmp`
+        or `taxdb_dir` are supplied, or when existing files are reused.
 
     Attributes
     ----------
@@ -88,60 +99,63 @@ class TaxDb:
     def __init__(
         self,
         *,
-        taxdb_dir: Optional[str] = None,
+        taxdb_dir: Optional[Union[str, os.PathLike]] = None,
         taxdump_url: Optional[str] = None,
-        nodes_dmp: Optional[str] = None,
-        names_dmp: Optional[str] = None,
-        merged_dmp: Optional[str] = None,
+        nodes_dmp: Optional[Union[str, os.PathLike]] = None,
+        names_dmp: Optional[Union[str, os.PathLike]] = None,
+        merged_dmp: Optional[Union[str, os.PathLike]] = None,
         keep_files: bool = False,
     ):
-        if not taxdb_dir:
-            self._taxdb_dir = os.getcwd()
-        elif not os.path.isdir(taxdb_dir):
-            os.makedirs(taxdb_dir)
-            self._taxdb_dir = taxdb_dir
+        if bool(nodes_dmp) != bool(names_dmp):
+            raise ValueError(
+                "Both `nodes_dmp` and `names_dmp` must be provided together."
+            )
+
+        if nodes_dmp and names_dmp:
+            self._taxdb_dir = os.fspath(taxdb_dir) if taxdb_dir else None
+            self._nodes_dmp = os.fspath(nodes_dmp)
+            self._names_dmp = os.fspath(names_dmp)
+            self._merged_dmp = os.fspath(merged_dmp) if merged_dmp else None
+            self._load_taxdb()
+            return
+
+        search_dir = os.fspath(taxdb_dir) if taxdb_dir else os.getcwd()
+        nodes_dmp_path = os.path.join(search_dir, "nodes.dmp")
+        names_dmp_path = os.path.join(search_dir, "names.dmp")
+        merged_dmp_path = os.path.join(search_dir, "merged.dmp")
+
+        if os.path.isfile(nodes_dmp_path) and os.path.isfile(names_dmp_path):
+            self._taxdb_dir = search_dir
+            self._nodes_dmp = nodes_dmp_path
+            self._names_dmp = names_dmp_path
+            self._merged_dmp = (
+                merged_dmp_path if os.path.isfile(merged_dmp_path) else None
+            )
+            self._load_taxdb()
+        elif taxdb_dir or keep_files:
+            self._taxdb_dir = search_dir
+            (
+                self._nodes_dmp,
+                self._names_dmp,
+                self._merged_dmp,
+            ) = self._download_taxonomy(search_dir, taxdump_url)
+            self._load_taxdb()
         else:
-            self._taxdb_dir = taxdb_dir
-        # If `nodes_dmp` and `names_dmp` were not provided:
-        if not nodes_dmp or not names_dmp:
-            nodes_dmp_path = os.path.join(self._taxdb_dir, "nodes.dmp")
-            names_dmp_path = os.path.join(self._taxdb_dir, "names.dmp")
-            merged_dmp_path = os.path.join(self._taxdb_dir, "merged.dmp")
-            # If the `nodes.dmp` and `names.dmp` files are not in the `taxdb_dir` directory,
-            # download the taxonomy from NCBI:
-            if not os.path.isfile(nodes_dmp_path) or not os.path.isfile(names_dmp_path):
+            # Download and parse inside an isolated temp dir so cwd is untouched
+            # and partial files are cleaned up on any exception
+            self._taxdb_dir = None
+            with tempfile.TemporaryDirectory() as tmp_dir:
                 (
                     self._nodes_dmp,
                     self._names_dmp,
                     self._merged_dmp,
-                ) = self._download_taxonomy(taxdump_url)
-            else:
-                self._nodes_dmp, self._names_dmp = nodes_dmp_path, names_dmp_path
-                # If `merged.dmp` is not in the `taxdb_dir` directory, set the `_merged_dmp`
-                # attribute to `None`:
-                self._merged_dmp = (
-                    merged_dmp_path if os.path.isfile(merged_dmp_path) else None
-                )
-        else:
-            self._nodes_dmp, self._names_dmp = nodes_dmp, names_dmp
-            # If `merged_dmp` was not provided, set the `_merged_dmp` attribute to `None`:
-            self._merged_dmp = merged_dmp or None
-        # If a `merged.dmp` file was provided or downloaded, create the oldtaxid2newtaxid
-        # dictionary:
+                ) = self._download_taxonomy(tmp_dir, taxdump_url)
+                self._load_taxdb()
+
+    def _load_taxdb(self):
         self._oldtaxid2newtaxid = self._import_merged() if self._merged_dmp else None
-        # Create the taxid2parent, taxid2rank, and taxid2name dictionaries:
         self._taxid2parent, self._taxid2rank = self._import_nodes()
         self._taxid2name, self._taxid2all_names = self._import_names()
-        # Delete temporary files if `keep_files` is set to `False`, unless
-        # `nodes_dmp`, `names_dmp`, or `taxdb_dir` were manually supplied:
-        # Determine whether to delete files based on multiple conditions
-        if all([
-            # User hasn't explicitly requested to keep files
-            not keep_files,
-            # Files weren't manually provided by user
-            (not nodes_dmp or not names_dmp or not taxdb_dir),
-        ]):
-            self._delete_files()
 
     @property
     def taxid2name(self) -> Dict[int, str]:
@@ -163,45 +177,87 @@ class TaxDb:
     def oldtaxid2newtaxid(self) -> Optional[Dict[int, int]]:
         return self._oldtaxid2newtaxid
 
-    def _download_taxonomy(self, url: Optional[str] = None):
-        if not url:
-            url = "ftp://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz"
-        tmp_taxonomy_file = os.path.join(self._taxdb_dir, "taxdump.tar.gz")
-        try:
-            urllib.request.urlretrieve(url, tmp_taxonomy_file)
-        except:
-            raise DownloadError(
-                "Download of taxonomy files failed. The server may be offline."
-            )
-        try:
-            with tarfile.open(tmp_taxonomy_file) as tf:
-                for member in tf.getmembers():
-                    if not member.isfile():
-                        continue
-                    filename = os.path.basename(member.name)
-                    if filename not in ("nodes.dmp", "names.dmp", "merged.dmp"):
-                        continue
-                    m = tf.extractfile(member)
-                    with open(os.path.join(self._taxdb_dir, filename), "wb") as fo:
-                        while True:
-                            chunk = m.read(1024)
-                            if not chunk:
-                                break
-                            fo.write(chunk)
-        except:
-            raise ExtractionError(
-                "Something went wrong while extracting the taxonomy files."
-            )
-        os.remove(tmp_taxonomy_file)
+    def _download_taxonomy(
+        self, target_dir: str, url: Optional[str] = None
+    ) -> Tuple[str, str, Optional[str]]:
+        download_url = url or _DEFAULT_TAXDUMP_URL
+        os.makedirs(target_dir, exist_ok=True)
+        # Stage inside target_dir so os.replace stays on the same filesystem
+        # and failed downloads never leave partial .dmp files behind
+        with tempfile.TemporaryDirectory(dir=target_dir) as staging_dir:
+            archive_path = os.path.join(staging_dir, "taxdump.tar.gz")
+            try:
+                with (
+                    urllib.request.urlopen(
+                        download_url, timeout=_DOWNLOAD_TIMEOUT
+                    ) as response,
+                    open(archive_path, "wb") as fo,
+                ):
+                    shutil.copyfileobj(response, fo, length=_COPY_BUFFER_SIZE)
+            except (
+                urllib.error.URLError,
+                http.client.HTTPException,
+                OSError,
+                ValueError,
+            ) as err:
+                raise DownloadError(
+                    f"Download of taxonomy files from {download_url} failed: {err}"
+                ) from err
+
+            extracted: Dict[str, str] = {}
+            try:
+                with tarfile.open(archive_path, mode="r:*") as tf:
+                    for member in tf.getmembers():
+                        if not member.isfile():
+                            continue
+                        filename = os.path.basename(member.name)
+                        if filename not in _TAXDB_FILES:
+                            continue
+                        if filename in extracted:
+                            raise ExtractionError(
+                                f"Archive contains duplicate entries for {filename}."
+                            )
+                        member_file = tf.extractfile(member)
+                        if member_file is None:
+                            raise ExtractionError(
+                                f"Could not extract {member.name} from archive."
+                            )
+                        dest_path = os.path.join(staging_dir, filename)
+                        with member_file, open(dest_path, "wb") as fo:
+                            shutil.copyfileobj(
+                                member_file, fo, length=_COPY_BUFFER_SIZE
+                            )
+                        extracted[filename] = dest_path
+            except ExtractionError:
+                raise
+            except (tarfile.TarError, OSError, EOFError, zlib.error) as err:
+                raise ExtractionError(
+                    f"Failed to extract taxonomy files from {download_url}: {err}"
+                ) from err
+
+            missing = [name for name in _REQUIRED_TAXDB_FILES if name not in extracted]
+            if missing:
+                raise ExtractionError(
+                    f"Archive is missing required files: {', '.join(missing)}."
+                )
+
+            final_paths: Dict[str, str] = {}
+            for filename, staged_path in extracted.items():
+                final_path = os.path.join(target_dir, filename)
+                os.replace(staged_path, final_path)
+                final_paths[filename] = final_path
+
+        # Only return merged.dmp if this archive contained it, avoiding stale
+        # files that may already sit in target_dir.
         return (
-            os.path.join(self._taxdb_dir, "nodes.dmp"),
-            os.path.join(self._taxdb_dir, "names.dmp"),
-            os.path.join(self._taxdb_dir, "merged.dmp"),
+            final_paths["nodes.dmp"],
+            final_paths["names.dmp"],
+            final_paths.get("merged.dmp"),
         )
 
     def _import_merged(self):
         oldtaxid2newtaxid = {}
-        with open(self._merged_dmp, "r") as f:
+        with open(self._merged_dmp, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.split("\t")
                 taxid = int(line[0])
@@ -212,7 +268,7 @@ class TaxDb:
     def _import_nodes(self):
         taxid2parent = {}
         taxid2rank = {}
-        with open(self._nodes_dmp, "r") as f:
+        with open(self._nodes_dmp, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.split("\t")
                 taxid = int(line[0])
@@ -230,7 +286,7 @@ class TaxDb:
         taxid2name: Dict[int, str] = {}
         taxid2all_names: Dict[int, dict[str, List[str]]] = {}
 
-        with open(self._names_dmp, "r") as f:
+        with open(self._names_dmp, "r", encoding="utf-8") as f:
             for line in f:
                 fields = line.strip("\n").split("\t")
                 kind = fields[6]
@@ -254,14 +310,6 @@ class TaxDb:
                 taxid2all_names[oldtaxid] = taxid2all_names[newtaxid]
 
         return taxid2name, taxid2all_names
-
-    def _delete_files(self):
-        os.remove(self._nodes_dmp)
-        os.remove(self._names_dmp)
-        if self._merged_dmp:
-            os.remove(self._merged_dmp)
-        if not os.listdir(self._taxdb_dir) and self._taxdb_dir != os.getcwd():
-            os.rmdir(self._taxdb_dir)
 
 
 class Taxon:
