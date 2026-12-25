@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 #   This file is part of the taxopy package, available at:
 #   https://github.com/apcamargo/taxopy
@@ -246,8 +245,14 @@ class TaxDb:
                 os.replace(staged_path, final_path)
                 final_paths[filename] = final_path
 
-        # Only return merged.dmp if this archive contained it, avoiding stale
-        # files that may already sit in target_dir.
+            # Remove stale optional files (e.g. merged.dmp) so a later reuse
+            # of target_dir does not use them with the newly extracted dump
+            for filename in _OPTIONAL_TAXDB_FILES:
+                if filename not in extracted:
+                    stale_path = os.path.join(target_dir, filename)
+                    if os.path.isfile(stale_path) or os.path.islink(stale_path):
+                        os.remove(stale_path)
+
         return (
             final_paths["nodes.dmp"],
             final_paths["names.dmp"],
