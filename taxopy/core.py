@@ -386,7 +386,7 @@ class Taxon:
         self._name = taxdb.taxid2name[self.taxid]
         self._all_names = taxdb.taxid2all_names[self.taxid]
         self._rank = taxdb.taxid2rank[self.taxid]
-        if taxdb.oldtaxid2newtaxid:
+        if taxdb.oldtaxid2newtaxid is not None:
             self._legacy_taxid = self.taxid in taxdb.oldtaxid2newtaxid
         else:
             self._legacy_taxid = None
